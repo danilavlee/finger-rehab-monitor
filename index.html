@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finger Rehabilitation Monitor</title>
+<style>
+:root{--bg:#f6f6f2;--s:#fff;--t:#1d1d1a;--m:#6b6a64;--b:#d9d8d0;--a:#0f6e56;--f:#f0c9ad;--fl:#a9714f;--w:#a32d2d;--g:#e6e5de;--c2:#b4651f}
+@media (prefers-color-scheme:dark){:root{--bg:#171715;--s:#232321;--t:#ecebe4;--m:#a3a198;--b:#3a3a36;--a:#5dcaa5;--f:#8a6a55;--fl:#d9a98a;--w:#f09595;--g:#2f2f2c;--c2:#e0a15e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--t);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:980px;margin:0 auto;padding:18px 14px 50px}
+h1{font-size:20px;font-weight:600;margin:0}h2{font-size:15px;font-weight:600;margin:0 0 6px}
+.hint{color:var(--m);font-size:13px;margin:4px 0 8px}
+.card{background:var(--s);border:1px solid var(--b);border-radius:12px;padding:12px;margin-bottom:12px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button,select,input,textarea{font:inherit;color:var(--t)}
+button{padding:7px 12px;border-radius:8px;border:1px solid var(--b);background:var(--s);cursor:pointer}
+button:hover:not(:disabled){border-color:var(--m)}button:disabled{opacity:.45;cursor:default}
+button.pri{background:var(--a);border-color:var(--a);color:var(--s)}button.rec{background:var(--w);border-color:var(--w);color:#fff}
+input[type=text],input[type=number],select,textarea{padding:6px 8px;border:1px solid var(--b);border-radius:8px;background:var(--bg);min-width:0}
+.pill{font-size:13px;padding:3px 10px;border-radius:999px;border:1px solid var(--b);color:var(--m)}.live{color:var(--a);border-color:var(--a)}.err{color:var(--w);border-color:var(--w)}
+.chk{display:flex;gap:6px;align-items:center}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--b);margin:14px 0 12px;overflow-x:auto}
+.tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--m)}.tabs button.on{color:var(--t);border-color:var(--a)}
+canvas{display:block;width:100%}.tab{display:none}.tab.on{display:block}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-top:10px}
+.stat{border:1px solid var(--b);border-radius:8px;padding:7px 10px}.stat span{display:block;font-size:12px;color:var(--m)}.stat b{font-weight:600;font-size:18px}
+.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--m)}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:5px 8px;text-align:left;border-bottom:1px solid var(--b);white-space:nowrap}th{color:var(--m);font-weight:500}
+tr[data-id]{cursor:pointer}tr.sel{background:var(--g)}
+.tag{font-size:11px;border:1px solid var(--c2);color:var(--c2);border-radius:6px;padding:0 5px}
+.sc{max-height:230px;overflow:auto}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--t);color:var(--bg);padding:8px 14px;border-radius:8px;opacity:0;transition:.2s;pointer-events:none;z-index:9}#toast.on{opacity:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Finger Rehabilitation Monitor</h1>
+<p class="hint">Spring-assisted index finger device · flex sensor data logger and progress tracker</p>
+
+<div class="card bar">
+  <button class="pri" id="bConn" data-act="conn">Connect Arduino</button>
+  <span class="pill" id="st">Not connected</span>
+  <label class="chk"><input type="checkbox" id="sim"> Simulation mode</label>
+  <span id="simO" class="bar" hidden>
+    <label class="chk"><input type="checkbox" id="auto" checked> Auto exercise</label>
+    <input type="range" id="slide" min="0" max="100" value="0" disabled aria-label="Simulated bend">
+  </span>
+</div>
+
+<nav class="tabs">
+  <button data-tab="rec">Record</button><button data-tab="hist">Sessions</button><button data-tab="prog">Progress</button><button data-tab="cal">Calibration</button>
+</nav>
+
+<section id="t-rec" class="tab">
+  <div class="card">
+    <canvas id="fc" style="height:260px"></canvas>
+    <p class="hint">Illustrative side view of the finger wearing our spring-assisted frame. The sensor spans multiple joints; individual joint angles are not measured.</p>
+    <div class="grid">
+      <div class="stat"><span>Relative bend index</span><b id="vI">–</b></div>
+      <div class="stat"><span>Calibration</span><b id="vD">Not set</b></div>
+      <div class="stat"><span>Sensor resistance</span><b id="vR">–</b></div>
+      <div class="stat"><span>Readings per second</span><b id="vH">0</b></div>
+    </div>
+  </div>
+  <div class="card"><canvas id="lc" style="height:170px"></canvas></div>
+  <div class="card">
+    <h2>Session</h2>
+    <div class="bar">
+      <label class="f">Subject ID (use a code, not a name)<input type="text" id="subj" placeholder="e.g. P01"></label>
+      <label class="f">Spring setting<input type="text" id="spr" list="sprL" placeholder="e.g. Medium / hole 2"></label>
+      <label class="f" style="flex:1;min-width:180px">Notes<input type="text" id="nts" placeholder="optional"></label>
+      <datalist id="sprL"><option value="No spring (passive)"><option value="Low"><option value="Medium"><option value="High"></datalist>
+    </div>
+    <div class="bar" style="margin-top:10px">
+      <button class="pri" id="bRec" data-act="rec" disabled>Start recording</button>
+      <span class="pill" id="rT">00:00</span><span class="pill" id="rN">Reps: –</span><span class="pill" id="rR">Movement range: –</span>
+    </div>
+    <p class="hint">Move the finger through full open-close repetitions. Press Stop to save; the session then opens for review.</p>
+  </div>
+</section>
+
+<section id="t-hist" class="tab">
+  <div class="card">
+    <div class="bar"><h2 style="margin:0;flex:1">Saved sessions</h2>
+      <button data-act="expAll">Summary CSV</button><button data-act="bak">Backup JSON</button><button data-act="imp">Import backup</button><button data-act="demo">Load demo history</button><button data-act="delSim">Delete simulated</button>
+      <input type="file" id="impF" accept=".json" hidden></div>
+    <div class="sc" style="max-height:260px"><table><thead><tr><th>Date</th><th>Subject</th><th>Spring</th><th>Reps</th><th>Movement range</th></tr></thead><tbody id="hb"></tbody></table></div>
+  </div>
+  <div class="card" id="rv" hidden>
+    <h2 id="rvH"></h2><p class="hint" id="rvN"></p>
+    <div class="bar"><button data-act="expS">Session CSV (raw)</button><button data-act="expR">Repetitions CSV</button><button data-act="pngS">Chart PNG</button><button data-act="del">Delete session</button></div>
+    <div class="grid" id="rvG"></div>
+    <canvas id="rc" style="height:220px;margin-top:10px"></canvas>
+    <p class="hint">Dots mark detected repetition peaks. The movement range excludes the outermost 1% of recorded values to reduce noise.</p>
+    <div class="sc"><table><thead><tr><th>Rep</th><th>Start (s)</th><th>Movement</th><th>Duration</th></tr></thead><tbody id="rvT"></tbody></table></div>
+  </div>
+</section>
+
+<section id="t-prog" class="tab">
+  <div class="card">
+    <div class="bar">
+      <label class="f">Subject<select id="pS"></select></label>
+      <label class="f">Metric<select id="pM"></select></label>
+      <label class="chk"><input type="checkbox" id="pSim"> Show simulation only</label>
+      <button data-act="pngP">Chart PNG</button>
+    </div>
+    <p class="hint" id="pN"></p>
+    <canvas id="pc" style="height:240px"></canvas>
+  </div>
+  <div class="card sc" style="max-height:none"><table id="pT"></table></div>
+</section>
+
+<section id="t-cal" class="tab">
+  <div class="card">
+    <h2>Calibration</h2>
+    <p class="hint">Calibrate the device <strong>before placing it on the finger</strong>, with the flex sensor mounted in its normal position. Keep the spring/strap arrangement consistent with use. This sets a fixed relative-bending scale; the patient does not need to reach the reference positions.</p>
+    <div class="two">
+      <div class="stat"><b>Pose A — Device straight (0%)</b><p class="hint">With the device off the finger, position the mechanism in its straight/extended reference position. Hold still for 1 second, then capture.</p><button data-act="capA">Capture A · 0%</button><p class="hint" id="cA">Not captured</p></div>
+      <div class="stat"><b>Pose B — Reference bend (100%)</b><p class="hint">Move the device to the same predefined, mechanically safe bent reference position each time. Do not force the spring or hinge past its safe travel. Hold still for 1 second, then capture.</p><button data-act="capB">Capture B · 100%</button><p class="hint" id="cB">Not captured</p></div>
+    </div>
+    <p id="cS" style="margin:10px 0 6px"></p>
+    <div class="bar"><button data-act="clrCal">Clear calibration</button><button data-act="simCal" id="simCal" hidden>Use simulation calibration</button></div>
+    <p class="hint">This is <strong>relative bending (0–100%)</strong>, not PIP-joint ROM in degrees. Keep the reference bend and sensor mounting consistent between sessions. Check whether putting the device on changes sensor readings; if it does, recalibration or a different mounting approach may be required. Recalibrating each day to the patient's own maximum would hide progress.</p>
+  </div>
+</section>
+</div>
+<div id="toast"></div>
+
+<script>
+(function(){
+'use strict';
+var $=function(i){return document.getElementById(i)},css=function(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()};
+var ld=function(k,d){try{var v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},sv=function(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+
+//#PURE — calibration, simulation and analysis are pure functions (swap in better calibration here later)
+const ok=c=>!!c&&c.r0!=null&&c.r1!=null&&c.r0!==c.r1;
+const unitOf=c=>!ok(c)?'Ω':'%';
+const idx=(r,c)=>100*(r-c.r0)/(c.r1-c.r0);
+const conv=(r,c)=>ok(c)?idx(r,c):r;
+const avg=a=>a.length?a.reduce((p,q)=>p+q,0)/a.length:null;
+const sd=a=>{if(a.length<2)return null;const m=avg(a);return Math.sqrt(avg(a.map(v=>(v-m)*(v-m))))};
+const rnd=k=>{const h=Math.sin(k*127.1)*43758.5453;return h-Math.floor(h)};
+const ss=v=>{v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)};
+function simB(t,p){const P=3.4,k=Math.floor(t/P),ph=t/P-k,A=p.A*(1-p.fat*Math.min(k,30)/30)*(1+.1*(rnd(k+p.seed)-.5));
+  const s=ph<.1?0:ph<.45?ss((ph-.1)/.35):ph<.55?1:ss(1-(ph-.55)/.45);return Math.min(1,p.m+A*s)}
+const simR=b=>24000+36000*b+(Math.random()+Math.random()+Math.random()-1.5)*220;
+function analyze(t,r,c){
+  const n=r.length;if(n<30)return null;
+  const u=unitOf(c),T=t[n-1]-t[0];if(!(T>0))return null;
+  const fs=(n-1)/T,y0=r.map(v=>conv(v,c)),k=Math.max(1,Math.round(.04*fs));
+  const y=y0.map((_,i)=>{let s=0,m=0;for(let j=Math.max(0,i-k);j<=Math.min(n-1,i+k);j++){s+=y0[j];m++}return s/m});
+  const qf=a=>{const s=a.slice().sort((p,q)=>p-q);return p=>s[Math.min(n-1,Math.floor(p*(n-1)))]};
+  const qy=qf(y),qr=qf(r),lo=qy(.01),hi=qy(.99),rom=hi-lo,romO=qr(.99)-qr(.01);
+  const prom=Math.max(u==='Ω'?300:4,.2*rom);
+  let h=0,l=0,dir=0;const P=[];
+  for(let i=1;i<n;i++){
+    if(y[i]>y[h])h=i;if(y[i]<y[l])l=i;
+    if(dir<=0&&y[i]-y[l]>=prom){P.push({i:l,v:1});dir=1;h=i}
+    else if(dir>=0&&y[h]-y[i]>=prom){P.push({i:h,v:0});dir=-1;l=i}
+  }
+  const w=Math.max(2,Math.round(.075*fs)),d=new Array(n).fill(0);
+  for(let i=w;i<n-w;i++)d[i]=(y[i+w]-y[i-w])/(t[i+w]-t[i-w]);
+  const R=[];
+  for(let j=0;j+2<P.length;j++){
+    if(P[j].v&&!P[j+1].v&&P[j+2].v){
+      const a=P[j].i,b=P[j+1].i,e=P[j+2].i;let vf=0,ve=0;
+      for(let i=a;i<=b;i++)vf=Math.max(vf,d[i]);
+      for(let i=b;i<=e;i++)ve=Math.max(ve,-d[i]);
+      R.push({a:a,b:b,e:e,t0:t[a],tp:t[b],amp:y[b]-y[a],pk:y[b],dur:t[e]-t[a],vf:vf,ve:ve});
+    }
+  }
+  const am=R.map(x=>x.amp);let fat=null;
+  if(R.length>=6){const g=Math.floor(R.length/3),f0=avg(am.slice(0,g)),f1=avg(am.slice(-g));fat=f0?100*(f1-f0)/Math.abs(f0):null}
+  return{u:u,t:t,y:y,n:n,T:T,fs:fs,lo:lo,hi:hi,rom:rom,romO:romO,R:R,nr:R.length,amp:avg(am),ampSd:sd(am),
+    rdur:avg(R.map(x=>x.dur)),cad:R.length*60/T,vf:avg(R.map(x=>x.vf)),ve:avg(R.map(x=>x.ve)),fat:fat};
+}
+//#ENDPURE
+window.FRM={analyze:analyze,conv:conv,simB:simB,simR:simR};
+
+const S={conn:false,sm:null,live:[],cnt:0,rate:0,rt:performance.now(),last:0,bad:0,fd:0,alo:null,ahi:null,rec:null,ses:[],sel:null,cache:{},tab:'rec',
+  cal:ld('frm_cal',null)||{r0:null,r1:null}};
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const U=(v,u,d)=>v==null||isNaN(v)?'–':u==='Ω'?Math.round(v).toLocaleString()+' Ω':v.toFixed(d==null?1:d)+u;
+const SP=(v,u)=>v==null?'–':u==='Ω'?Math.round(v).toLocaleString()+' Ω/s':v.toFixed(0)+u+'/s';
+const dt=i=>new Date(i).toLocaleString([],{dateStyle:'medium',timeStyle:'short'});
+const mmss=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0');
+let tt;function toast(m){const e=$('toast');e.textContent=m;e.classList.add('on');clearTimeout(tt);tt=setTimeout(function(){e.classList.remove('on')},2800)}
+function status(t,c){$('st').textContent=t;$('st').className='pill'+(c?' '+c:'')}
+
+/* ---------- storage (IndexedDB) ---------- */
+let db;const dbP=new Promise(function(ok_,no){const q=indexedDB.open('frm',1);q.onupgradeneeded=function(){q.result.createObjectStore('s',{keyPath:'id'})};q.onsuccess=function(){db=q.result;ok_()};q.onerror=function(){no(q.error)}});
+const tx=(m,f)=>new Promise(function(ok_,no){const t=db.transaction('s',m),r=f(t.objectStore('s'));t.oncomplete=function(){ok_(r.result)};t.onerror=function(){no(t.error)}});
+const dbPut=o=>tx('readwrite',s=>s.put(o)),dbDel=id=>tx('readwrite',s=>s.delete(id));
+async function load(){S.ses=(await tx('readonly',s=>s.getAll())).sort((a,b)=>a.created<b.created?1:-1)}
+const an=s=>S.cache[s.id]||(S.cache[s.id]=analyze(s.t.map(v=>v/1000),s.r,s.cal));
+
+/* ---------- serial ---------- */
+function parse(l){const p=l.trim().split(',');if(!p[0])return;const v=parseFloat(p.length>1?p[1]:p[0]);if(isNaN(v))return;v>0?onSample(v):S.bad=performance.now()}
+function onSample(r){
+  const now=performance.now();S.last=now;S.cnt++;S.sm=S.sm==null?r:S.sm+.3*(r-S.sm);
+  S.alo=S.alo==null?S.sm:Math.min(S.alo,S.sm);S.ahi=S.ahi==null?S.sm:Math.max(S.ahi,S.sm);
+  S.live.push({t:now,r:r});while(S.live.length&&now-S.live[0].t>20000)S.live.shift();
+  if(S.rec){S.rec.t.push(Math.round(now-S.rec.t0));S.rec.r.push(Math.round(r))}
+}
+async function connect(){
+  if(!('serial' in navigator))return status('Web Serial needs Chrome or Edge on a computer','err');
+  let port;try{port=await navigator.serial.requestPort();await port.open({baudRate:115200})}catch(e){return status('Could not open port: '+(e.message||e),'err')}
+  $('sim').checked=false;simUI();S.port=port;S.conn=true;S.sm=null;S.live=[];S.alo=S.ahi=null;
+  $('bConn').textContent='Disconnect';status('Connected, waiting for data','live');
+  const dec=new TextDecoderStream();S.closed=port.readable.pipeTo(dec.writable).catch(function(){});S.reader=dec.readable.getReader();
+  let buf='';
+  try{for(;;){const x=await S.reader.read();if(x.done)break;buf+=x.value;let i;while((i=buf.indexOf('\n'))>=0){parse(buf.slice(0,i));buf=buf.slice(i+1)}if(buf.length>200)buf=''}}
+  catch(e){status('Read error: '+(e.message||e),'err')}
+  if(S.conn)disconnect(true);
+}
+async function disconnect(lost){
+  S.conn=false;if(S.rec)stopRec();
+  try{await S.reader.cancel()}catch(e){}try{await S.closed}catch(e){}try{await S.port.close()}catch(e){}
+  S.port=S.reader=null;S.last=0;$('bConn').textContent='Connect Arduino';
+  status(lost===true?'Connection lost':'Not connected',lost===true?'err':'');
+}
+if('serial' in navigator)navigator.serial.addEventListener('disconnect',function(){if(S.conn)disconnect(true)});
+
+/* ---------- simulation ---------- */
+const SIMP={m:.05,A:.8,fat:.15,seed:0};let st0=performance.now();
+setInterval(function(){if(!$('sim').checked)return;const t=(performance.now()-st0)/1000;onSample(simR($('auto').checked?simB(t,SIMP):$('slide').value/100))},1000/60);
+function simUI(){
+  const on=$('sim').checked;$('simO').hidden=!on;$('simCal').hidden=!on;$('slide').disabled=$('auto').checked;
+  S.sm=null;S.live=[];S.alo=S.ahi=null;S.last=0;
+  if(on){if(S.conn)disconnect();st0=performance.now();status('Simulation running','live')}else if(!S.conn)status('Not connected');
+}
+$('sim').onchange=function(){if(S.rec)stopRec();simUI()};$('auto').onchange=simUI;
+
+/* ---------- drawing ---------- */
+function sz(cv){const d=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;
+  if(cv.width!==Math.round(w*d)||cv.height!==Math.round(h*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d)}
+  const x=cv.getContext('2d');x.setTransform(d,0,0,d,0,0);x.clearRect(0,0,w,h);return{x:x,w:w,h:h}}
+function plot(cv,o){
+  const c=sz(cv),x=c.x,W=c.w,H=c.h,L=52,R=10,T=10,B=24,w=W-L-R,h=H-T-B;
+  let mn=Infinity,mx=-Infinity;
+  o.y.forEach(function(v){if(v!=null){if(v<mn)mn=v;if(v>mx)mx=v}});
+  (o.inc||[]).forEach(function(v){if(v!=null){mn=Math.min(mn,v);mx=Math.max(mx,v)}});
+  if(!isFinite(mn))return;
+  const pd=(mx-mn)*.08||1;mn-=pd;mx+=pd;
+  const x0=o.xr[0],x1=o.xr[1],X=v=>L+(v-x0)/((x1-x0)||1)*w,Y=v=>T+h-(v-mn)/(mx-mn)*h;
+  const G=css('--g'),M=css('--m'),A=css('--a'),C2=css('--c2');
+  x.font='11px system-ui,sans-serif';x.lineWidth=1;
+  for(let i=0;i<=4;i++){const v=mn+(mx-mn)*i/4,py=Y(v);x.strokeStyle=G;x.beginPath();x.moveTo(L,py);x.lineTo(L+w,py);x.stroke();
+    x.fillStyle=M;x.textAlign='right';x.fillText(Math.abs(v)>=1000?(v/1000).toFixed(0)+'k':v.toFixed(mx-mn<10?1:0),L-6,py+4)}
+  x.textAlign='center';x.fillStyle=M;
+  (o.xt||[0,1,2,3,4].map(function(i){return{x:x0+(x1-x0)*i/4}})).forEach(function(t){x.fillText(t.l!=null?t.l:(o.xf?o.xf(t.x):t.x.toFixed(0)),X(t.x),H-6)});
+  x.textAlign='left';x.fillText(o.yl||'',L+4,T+10);
+  if(o.line!==false){x.strokeStyle=A;x.lineWidth=2;x.beginPath();let st=false;
+    o.y.forEach(function(v,i){if(v==null)return;const px=X(o.x[i]),py=Y(v);st?x.lineTo(px,py):x.moveTo(px,py);st=true});x.stroke()}
+  if(o.pts)o.y.forEach(function(v,i){if(v==null)return;x.beginPath();x.arc(X(o.x[i]),Y(v),4.5,0,7);x.fillStyle=(o.hol&&o.hol[i])?'transparent':A;x.strokeStyle=A;x.lineWidth=2;x.fill();x.stroke()});
+  (o.mk||[]).forEach(function(m){x.beginPath();x.arc(X(m.x),Y(m.y),3.5,0,7);x.fillStyle=C2;x.fill()});
+}
+function drawFinger(f){
+  // Simplified side-view of the team's three-piece printed orthosis.
+  // This pose is illustrative: one sensor measures combined bending, not individual joints.
+  const c=sz($('fc')),x=c.x;
+  const scale=Math.min(c.w/520,c.h/260);
+  x.save();
+  x.translate((c.w-520*scale)/2,(c.h-260*scale)/2);
+  x.scale(scale,scale);
+
+  const skin=css('--f'),skinEdge=css('--fl'),accent=css('--a');
+  const bend=Math.max(0,Math.min(1,f));
+  // The schematic deliberately assumes coupled finger-joint motion.
+  const length=[110,70,52],width=[30,26,22],jointMax=[60,90,55];
+  const points=[{x:150,y:75}],angles=[];
+  let accumulated=0;
+  for(let i=0;i<3;i++){
+    accumulated+=bend*jointMax[i]*Math.PI/180;
+    angles.push(accumulated);
+    const prev=points[i];
+    points.push({x:prev.x+length[i]*Math.cos(accumulated),
+                 y:prev.y+length[i]*Math.sin(accumulated)});
+  }
+
+  // Hand and finger underneath the orthosis.
+  x.lineJoin='round'; x.lineCap='round';
+  x.fillStyle=skin; x.strokeStyle=skinEdge; x.lineWidth=2.4;
+  x.beginPath(); x.roundRect(36,44,127,107,23); x.fill(); x.stroke();
+  for(let i=0;i<3;i++){
+    x.beginPath();x.moveTo(points[i].x,points[i].y);
+    x.lineTo(points[i+1].x,points[i+1].y);
+    x.strokeStyle=skinEdge;x.lineWidth=width[i]+4;x.stroke();
+    x.strokeStyle=skin;x.lineWidth=width[i];x.stroke();
+  }
+
+  // Shapes are attached to individual segments so they rotate with finger movement.
+  function segment(i,draw){
+    const p=points[i];x.save();x.translate(p.x,p.y);x.rotate(angles[i]);
+    draw(length[i],width[i]);x.restore();
+  }
+  function framePath(L,W,kind){
+    // White plastic splint with a curved bottom shell and a cut-out above the finger.
+    x.beginPath();
+    if(kind==='prox'){
+      x.moveTo(-7,-24);x.lineTo(L+7,-24);x.lineTo(L+7,15);
+      x.quadraticCurveTo(L-7,31,L-22,30);
+      x.lineTo(17,30);x.quadraticCurveTo(-8,24,-7,9);x.closePath();
+    }else if(kind==='mid'){
+      x.moveTo(-8,-24);x.lineTo(L+8,-24);x.lineTo(L+5,15);
+      x.lineTo(L-9,27);x.lineTo(14,27);x.lineTo(-8,9);x.closePath();
+    }else{
+      x.moveTo(-8,-24);x.lineTo(L+7,-24);x.lineTo(L+6,13);
+      x.lineTo(L-6,25);x.lineTo(10,25);x.lineTo(-8,10);x.closePath();
+    }
+  }
+  function plate(i,kind){
+    segment(i,function(L,W){
+      // Drawing the full lower silhouette before cutting the lightened window.
+      framePath(L,W,kind);
+      x.fillStyle='#f5f6f4';x.strokeStyle='#a1aaa8';x.lineWidth=2;
+      x.fill();x.stroke();
+      const start=kind==='dist'?13:19;
+      const end=L-(kind==='dist'?12:17);
+      if(end>start+8){
+        x.beginPath();x.moveTo(start,-16);x.lineTo(end,-16);
+        x.lineTo(end-8,-2);x.lineTo(start+9,-2);x.closePath();
+        x.fillStyle=skin;x.fill();x.strokeStyle='#b5bfbb';x.lineWidth=1.2;x.stroke();
+      }
+      // Top guide tabs to retain the elastic spring band.
+      for(const pos of (kind==='prox'?[.20,.60,.91]:[.18,.82])){
+        const xx=L*pos;
+        x.fillStyle='#f8f9f7';x.strokeStyle='#a1aaa8';x.lineWidth=1.4;
+        x.beginPath();x.roundRect(xx-5,-32,10,14,3);x.fill();x.stroke();
+      }
+    });
+  }
+  // One frame at the base, one at the middle, and a smaller fingertip piece.
+  plate(0,'prox');plate(1,'mid');plate(2,'dist');
+
+  // Pivoting linking bars and hinge pins (near each finger joint).
+  for(let i=1;i<3;i++){
+    const p=points[i],a0=angles[i-1],a1=angles[i];
+    const left={x:p.x-16*Math.cos(a0),y:p.y-16*Math.sin(a0)+14};
+    const right={x:p.x+16*Math.cos(a1),y:p.y+16*Math.sin(a1)+14};
+    x.strokeStyle='#dbe0dd';x.lineWidth=12;
+    x.beginPath();x.moveTo(left.x,left.y);x.lineTo(right.x,right.y);x.stroke();
+    x.strokeStyle='#939e99';x.lineWidth=1.5;
+    x.beginPath();x.moveTo(left.x,left.y-5);x.lineTo(right.x,right.y-5);x.stroke();
+    x.beginPath();x.arc(p.x,p.y+14,6.3,0,Math.PI*2);
+    x.fillStyle='#ffffff';x.fill();x.strokeStyle='#9ba7a0';x.lineWidth=1.7;x.stroke();
+    x.beginPath();x.arc(p.x,p.y+14,2.3,0,Math.PI*2);
+    x.fillStyle='#c0cbc4';x.fill();
+  }
+
+  // Light beige elastic band across the dorsal (top) guide tabs.
+  const anchors=points.map((p,i)=>{
+    const a=angles[Math.min(i,2)];
+    const nx=Math.sin(a),ny=-Math.cos(a);
+    return{x:p.x+25*nx,y:p.y+25*ny};
+  });
+  x.beginPath();x.moveTo(anchors[0].x,anchors[0].y);
+  for(let i=1;i<anchors.length;i++){
+    const prev=anchors[i-1],curr=anchors[i];
+    x.quadraticCurveTo((prev.x+curr.x)/2,(prev.y+curr.y)/2-4,curr.x,curr.y);
+  }
+  x.strokeStyle='#b2a078';x.lineWidth=8;x.stroke();
+  x.strokeStyle='#e9dfbb';x.lineWidth=5;x.stroke();
+
+  // Subtle PIP marker, identifying target of rehabilitation, not a measurement.
+  const pip=points[2];
+  x.fillStyle=accent;x.beginPath();x.arc(pip.x,pip.y+14,3.2,0,Math.PI*2);x.fill();
+  x.fillStyle=css('--m');x.font='12px system-ui,sans-serif';x.textAlign='center';
+  x.fillText('PIP',pip.x,pip.y+40);
+  x.restore();
+}
+
+/* ---------- live loop ---------- */
+function frame(){
+  const now=performance.now(),c=S.cal,u=unitOf(c),fresh=now-S.last<800;
+  let f=0;if(S.sm!=null&&fresh)f=ok(c)?idx(S.sm,c)/100:(S.ahi-S.alo>200?(S.sm-S.alo)/(S.ahi-S.alo):0);
+  S.fd+=.3*(Math.max(0,Math.min(1,f))-S.fd);
+  $('bRec').disabled=!S.rec&&!fresh;
+  if(S.rec)$('rT').textContent=mmss((now-S.rec.t0)/1000);
+  if(S.tab==='rec'){
+    drawFinger(S.fd);
+    const pts=S.live.filter(function(p){return now-p.t<15000});
+    plot($('lc'),{x:pts.map(function(p){return(p.t-now)/1000}),y:pts.map(function(p){return conv(p.r,c)}),xr:[-15,0],xf:function(v){return v.toFixed(0)+' s'},
+      inc:u==='%'?[0,100]:[],yl:u==='Ω'?'Resistance (Ω): uncalibrated':'Relative bend index (%)'});
+    $('vI').textContent=ok(c)&&fresh?idx(S.sm,c).toFixed(0)+'%':'–';
+    $('vD').textContent=ok(c)?'0–100%':'Not set';
+    $('vR').textContent=fresh?Math.round(S.sm).toLocaleString()+' Ω':'–';
+  }
+  if(now-S.rt>=1000){
+    S.rate=Math.round(S.cnt*1000/(now-S.rt));S.cnt=0;S.rt=now;$('vH').textContent=S.rate;
+    if(S.conn)S.rate>0?(now-S.bad<1500?status('Live, but sensor looks disconnected (check wiring)','err'):status('Live','live')):status('Connected, no data (close the Serial Monitor?)','err');
+  }
+  requestAnimationFrame(frame);
+}
+setInterval(function(){
+  if(!S.rec)return;
+  const a=analyze(S.rec.t.map(function(v){return v/1000}),S.rec.r,S.rec.cal);
+  $('rN').textContent='Reps: '+(a?a.nr:0);$('rR').textContent='Movement range: '+(a?U(a.rom,a.u):'–');
+},1000);
+
+/* ---------- recording ---------- */
+function startRec(){
+  if(performance.now()-S.last>800)return toast('No live signal');
+  sv('frm_subj',$('subj').value);sv('frm_spr',$('spr').value);
+  S.rec={t:[],r:[],t0:performance.now(),cal:ok(S.cal)?Object.assign({},S.cal):null,sim:$('sim').checked,created:new Date().toISOString(),
+    subj:$('subj').value.trim()||'Unnamed',spring:$('spr').value.trim(),notes:$('nts').value.trim()};
+  const b=$('bRec');b.textContent='Stop and save';b.className='rec';$('rN').textContent='Reps: 0';$('rR').textContent='Movement range: –';
+}
+async function stopRec(){
+  const r=S.rec;S.rec=null;const b=$('bRec');b.textContent='Start recording';b.className='pri';
+  if(!r||r.r.length<60)return toast('Recording too short to save (need about 1 s)');
+  const s={id:Date.now(),created:r.created,subj:r.subj,spring:r.spring,notes:r.notes,dur:r.t[r.t.length-1]/1000,t:r.t,r:r.r,cal:r.cal,sim:r.sim};
+  try{await dbPut(s);await load();S.sel=s.id;toast('Session saved');show('hist')}catch(e){toast('Could not save: '+e)}
+}
+
+/* ---------- sessions ---------- */
+function hist(){
+  $('hb').innerHTML=S.ses.map(function(s){const a=an(s);
+    return'<tr data-id="'+s.id+'" class="'+(s.id===S.sel?'sel':'')+'"><td>'+dt(s.created)+(s.sim?' <span class="tag">SIM</span>':'')+'</td><td>'+esc(s.subj)+'</td><td>'+esc(s.spring||'–')+'</td><td>'+(a?a.nr:'–')+'</td><td>'+(a?U(a.rom,a.u):'–')+'</td></tr>'}).join('')
+    ||'<tr><td colspan="5">No sessions yet. Record one, or press “Load demo history”.</td></tr>';
+  review();
+}
+const UN={'Ω':'Uncalibrated sensor resistance. Not a joint angle.','%':'Relative device bending (0% straight reference, 100% fixed bend reference). Not anatomical PIP ROM in degrees.'};
+function review(){
+  const s=S.ses.find(function(x){return x.id===S.sel}),el=$('rv');
+  if(!s){el.hidden=true;return}el.hidden=false;
+  const a=an(s);$('rvH').innerHTML=esc(s.subj)+' · '+dt(s.created)+(s.sim?' <span class="tag">SIM</span>':'');
+  if(!a){$('rvN').textContent='Too little data to analyze.';$('rvG').innerHTML='';$('rvT').innerHTML='';return}
+  const u=a.u;
+  $('rvN').textContent='Spring: '+(s.spring||'n/a')+(s.notes?' · Notes: '+s.notes:'')+' · '+UN[u];
+  // Relative device movement only; this is not anatomical joint ROM.
+  const rangeLabel='Movement range';
+  const maxLabel='Most bent';
+  const minLabel='Least bent';
+  const T=[[rangeLabel+' (1–99%)',U(a.rom,u)],[maxLabel,U(a.hi,u)],[minLabel,U(a.lo,u)],
+    ['Repetitions',a.nr],['Average repetition time',a.rdur==null?'–':a.rdur.toFixed(2)+' s'],
+    ['Session duration',mmss(a.T)]];
+  $('rvG').innerHTML=T.map(function(t){return'<div class="stat"><span>'+t[0]+'</span><b>'+t[1]+'</b></div>'}).join('');
+  $('rvT').innerHTML=a.R.map(function(r,i){return'<tr><td>'+(i+1)+'</td><td>'+r.t0.toFixed(1)+'</td><td>'+U(r.amp,u)+'</td><td>'+r.dur.toFixed(2)+' s</td></tr>'}).join('')||'<tr><td colspan="4">No complete repetitions detected.</td></tr>';
+  plot($('rc'),{x:a.t,y:a.y,xr:[a.t[0],a.t[a.n-1]],xf:function(v){return v.toFixed(0)+' s'},yl:u==='Ω'?'Resistance (Ω)':'Relative bend (%)',
+    mk:a.R.map(function(r){return{x:a.t[r.b],y:r.pk}})});
+}
+
+/* ---------- progress ---------- */
+const MET={rom:['Movement range',a=>a.rom,1,U],hi:['Most bent',a=>a.hi,1,U],
+  lo:['Least bent',a=>a.lo,1,U],nr:['Repetitions',a=>a.nr,0,v=>v]};
+function prog(){
+  const ps=$('pS'),pm=$('pM'),cur=ps.value;
+  if(!pm.options.length)pm.innerHTML=Object.keys(MET).map(function(k){return'<option value="'+k+'">'+MET[k][0]+'</option>'}).join('');
+  ps.innerHTML='<option value="">All subjects</option>'+Array.from(new Set(S.ses.map(function(s){return s.subj}))).map(function(x){return'<option'+(x===cur?' selected':'')+'>'+esc(x)+'</option>'}).join('');
+  const k=pm.value||'rom',m=MET[k];
+  let L=S.ses.filter(function(s){return(!ps.value||s.subj===ps.value)&&(s.sim===$('pSim').checked)}).sort(function(a,b){return a.created<b.created?-1:1}).map(function(s){return{s:s,a:an(s)}}).filter(function(o){return o.a});
+  const ua=L.length?L[L.length-1].a.u:'Ω';let hid=0;
+  if(m[2]){const n0=L.length;L=L.filter(function(o){return o.a.u===ua});hid=n0-L.length}
+  const ys=L.map(function(o){const v=m[1](o.a);return v==null?null:v}),F=function(v){return m[3](v,ua)};
+  const xt=L.map(function(o,i){return{x:i,l:new Date(o.s.created).toLocaleDateString([],{month:'short',day:'numeric'})}}).filter(function(_,i){return L.length<8||i%Math.ceil(L.length/7)===0});
+  let note=L.length?'':'No sessions to show.';
+  const v=ys.filter(function(q){return q!=null});
+  if(v.length>1){const f=v[0],l=v[v.length-1],d=l-f;note='First → latest: '+F(f)+' → '+F(l)+' (Δ '+(d>=0?'+':'')+F(d)+(f?', '+(d>=0?'+':'')+(100*d/Math.abs(f)).toFixed(0)+'%':'')+') across '+v.length+' sessions. ';}
+  if(hid)note+=hid+' session(s) with a different calibration unit hidden.'; note+=(L.length?' '+($('pSim').checked?'Simulation data only.':'Real sensor sessions only.'): '');
+  $('pN').textContent=note;
+  plot($('pc'),{x:L.map(function(_,i){return i}),y:ys,xr:[-.3,Math.max(L.length-1,1)+.3],xt:xt,pts:true,hol:L.map(function(o){return o.s.sim}),yl:m[0]+(m[2]&&ua!=='Ω'?' ('+ua+')':'')});
+  $('pT').innerHTML='<thead><tr><th>Date</th><th>Subject</th><th>Spring</th><th>Reps</th><th>Movement range</th><th>Most bent</th><th>Least bent</th></tr></thead><tbody>'+
+    L.map(function(o){const a=o.a;return'<tr><td>'+dt(o.s.created)+(o.s.sim?' <span class="tag">SIM</span>':'')+'</td><td>'+esc(o.s.subj)+'</td><td>'+esc(o.s.spring||'–')+'</td><td>'+a.nr+'</td><td>'+U(a.rom,a.u)+'</td><td>'+U(a.hi,a.u)+'</td><td>'+U(a.lo,a.u)+'</td></tr>'}).join('')+'</tbody>';
+}
+$('pS').onchange=$('pM').onchange=$('pSim').onchange=prog;
+
+/* ---------- device-only calibration ---------- */
+function calFill(){calUI()}
+function cap(k){
+  if(S.rec)return toast('Stop recording before changing calibration');
+  const now=performance.now(),a=S.live.filter(p=>now-p.t<1000).map(p=>p.r);
+  if(a.length<20)return toast('Need a live sensor signal or simulation');
+  const reading=avg(a);
+  if(k==='r1'&&S.cal.r0!=null&&Math.abs(reading-S.cal.r0)<200)return toast('Reference positions are too similar; check the sensor');
+  if(k==='r0'&&S.cal.r1!=null&&Math.abs(reading-S.cal.r1)<200)return toast('Reference positions are too similar; check the sensor');
+  S.cal[k]=reading;
+  S.cal[k==='r0'?'s0':'s1']=sd(a);
+  S.cal.d=new Date().toISOString();
+  sv('frm_cal',S.cal);calUI();
+  toast(k==='r0'?'Straight reference (0%) saved':'Reference bend (100%) saved');
+}
+function calUI(){
+  const c=S.cal,f=(r,s)=>r==null?'Not captured':Math.round(r).toLocaleString()+' Ω'+(s>.03*r?' — unstable, hold still and recapture':'');
+  $('cA').textContent=f(c.r0,c.s0);$('cB').textContent=f(c.r1,c.s1);
+  let t=ok(c)?'Calibrated: straight = 0%, fixed reference bend = 100%. Keep these references unchanged between sessions.':'Capture both device positions to enable relative bend measurements. Until then, results use resistance (Ω).';
+  if(ok(c)&&Math.abs(c.r1-c.r0)<.05*Math.min(c.r0,c.r1))t+=' Warning: small signal change — check sensor mounting.';
+  $('cS').textContent=t;
+}
+
+/* ---------- export ---------- */
+function dl(name,data,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:type||'text/csv'}));a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},3000)}
+const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""').replace(/\n/g,' ')+'"';
+const UK={'%':'pct','Ω':'ohm'},stamp=s=>s.created.slice(0,16).replace(/[-:T]/g,'');
+const cur=()=>S.ses.find(function(x){return x.id===S.sel});
+function png(cv,name){const t=document.createElement('canvas');t.width=cv.width;t.height=cv.height;const x=t.getContext('2d');x.fillStyle=css('--s');x.fillRect(0,0,t.width,t.height);x.drawImage(cv,0,0);t.toBlob(function(b){dl(name,b,'image/png')})}
+const A={
+  conn:function(){S.conn?disconnect():connect()},
+  rec:function(){S.rec?stopRec():startRec()},
+  capA:function(){cap('r0')},capB:function(){cap('r1')},
+  clrCal:function(){if(S.rec)return toast('Stop recording before clearing calibration');S.cal={r0:null,r1:null};sv('frm_cal',S.cal);calFill()},
+  simCal:function(){if(S.rec)return toast('Stop recording before changing calibration');S.cal={r0:24000,r1:60000,s0:0,s1:0,d:new Date().toISOString()};sv('frm_cal',S.cal);calFill()},
+  expS:function(){const s=cur(),c=s.cal,u=unitOf(c);
+    let o=['# subject',q(s.subj)].join(',')+'\n# date,'+s.created+'\n# spring_setting,'+q(s.spring)+'\n# notes,'+q(s.notes)+'\n# simulated,'+!!s.sim+'\n# cal_r0_ohm,'+(c?c.r0:'')+'\n# cal_r1_ohm,'+(c?c.r1:'')+'\n# reference_A,device_straight_0pct\n# reference_B,fixed_device_bend_100pct\ntime_s,resistance_ohm,bend_index_pct\n';
+    o+=s.t.map(function(t,i){const r=s.r[i];return(t/1000).toFixed(3)+','+r+','+(ok(c)?idx(r,c).toFixed(2):'')}).join('\n');
+    dl('session_'+s.subj+'_'+stamp(s)+'.csv',o)},
+  expR:function(){const s=cur(),a=an(s),k=UK[a.u];
+    dl('reps_'+s.subj+'_'+stamp(s)+'.csv','rep,start_s,peak_s,duration_s,amplitude_'+k+',peak_value_'+k+',peak_flexion_speed_'+k+'_per_s,peak_extension_speed_'+k+'_per_s\n'+
+      a.R.map(function(r,i){return[i+1,r.t0.toFixed(3),r.tp.toFixed(3),r.dur.toFixed(3),r.amp.toFixed(3),r.pk.toFixed(3),r.vf.toFixed(3),r.ve.toFixed(3)].join(',')}).join('\n'))},
+  expAll:function(){let o='date,subject,spring_setting,simulated,unit,duration_s,reps,movement_range,most_bent,least_bent,mean_amplitude,amplitude_sd,mean_rep_duration_s,reps_per_min,mean_flexion_speed_per_s,mean_extension_speed_per_s,amp_change_last_vs_first_third_pct,rom_ohm,notes\n';
+    o+=S.ses.slice().reverse().map(function(s){const a=an(s);if(!a)return'';const n=function(v,d){return v==null?'':v.toFixed(d)};
+      return[s.created,q(s.subj),q(s.spring),!!s.sim,UK[a.u],a.T.toFixed(1),a.nr,n(a.rom,2),n(a.hi,2),n(a.lo,2),n(a.amp,2),n(a.ampSd,2),n(a.rdur,2),n(a.cad,1),n(a.vf,2),n(a.ve,2),n(a.fat,1),n(a.romO,0),q(s.notes)].join(',')}).join('\n');
+    dl('rehab_summary.csv',o)},
+  bak:function(){dl('rehab_backup_'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify({app:'finger-rehab-monitor',v:1,exported:new Date().toISOString(),cal:S.cal,sessions:S.ses}),'application/json')},
+  imp:function(){$('impF').click()},
+  pngS:function(){png($('rc'),'session_chart.png')},pngP:function(){png($('pc'),'progress_chart.png')},
+  del:async function(){const s=cur();if(!s||!confirm('Delete this session permanently?'))return;await dbDel(s.id);S.sel=null;await load();hist()},
+  delSim:async function(){const L=S.ses.filter(function(s){return s.sim});if(!L.length)return toast('No simulated sessions');if(!confirm('Delete '+L.length+' simulated session(s)?'))return;
+    for(const s of L)await dbDel(s.id);S.sel=null;await load();hist()},
+  demo:async function(){
+    const now=Date.now(),cal={r0:24000,r1:60000,s0:0,s1:0};
+    for(let i=0;i<8;i++){const m=.3-.035*i,p={m:m,A:.6+.04*i-m,fat:.25-.02*i,seed:i*50},t=[],r=[];
+      for(let j=0;j<2700;j++){t.push(Math.round(j*1000/60));r.push(Math.round(simR(simB(j/60,p))))}
+      await dbPut({id:now+i,created:new Date(now-(7-i)*3*864e5).toISOString(),subj:'DEMO-01',spring:'Medium',notes:'Synthetic demo data',dur:45,t:t,r:r,cal:cal,sim:true})}
+    await load();hist();toast('Loaded 8 demo sessions (subject DEMO-01)')}
+};
+$('impF').onchange=async function(e){
+  const f=e.target.files[0];if(!f)return;
+  try{const j=JSON.parse(await f.text()),L=Array.isArray(j)?j:j.sessions;let n=0;
+    for(const s of L){if(s&&Array.isArray(s.t)&&Array.isArray(s.r)){if(!s.id)s.id=Date.now()+n;await dbPut(s);delete S.cache[s.id];n++}}
+    await load();hist();toast('Imported '+n+' session(s)')}catch(x){toast('Import failed: not a valid backup file')}
+  e.target.value='';
+};
+
+/* ---------- navigation ---------- */
+function show(n){
+  S.tab=n;
+  document.querySelectorAll('.tab').forEach(function(e){e.classList.toggle('on',e.id==='t-'+n)});
+  document.querySelectorAll('.tabs button').forEach(function(b){b.classList.toggle('on',b.dataset.tab===n)});
+  if(n==='hist')hist();else if(n==='prog')prog();else if(n==='cal')calUI();
+}
+document.addEventListener('click',function(e){
+  const b=e.target.closest('[data-act]');if(b&&A[b.dataset.act])A[b.dataset.act]();
+  const r=e.target.closest('tr[data-id]');if(r){S.sel=+r.dataset.id;hist()}
+  const t=e.target.closest('[data-tab]');if(t)show(t.dataset.tab);
+});
+window.addEventListener('resize',function(){show(S.tab)});
+
+$('subj').value=ld('frm_subj','');$('spr').value=ld('frm_spr','');calFill();
+dbP.then(load).then(function(){show('rec')}).catch(function(){toast('Browser storage unavailable: sessions cannot be saved');show('rec')});
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
